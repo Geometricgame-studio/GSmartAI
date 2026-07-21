@@ -1,0 +1,16 @@
+[Dd]ebug/
+[RRelease/
+x64/
+x86/
+binstar/
+bin/
+obj/
+
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+*.nupkg
+packages/
