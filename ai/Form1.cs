@@ -75,7 +75,14 @@ namespace ai
 
                 var cpuUsagePercent = (cpuUsedMs / totalPassedMs) / Environment.ProcessorCount * 100;
 
-                status.Text = "CPU 使用量: " + Math.Round(cpuUsagePercent, 2) + "%";
+                using (Process currentProc = Process.GetCurrentProcess())
+                {
+                    long bytesUsed = currentProc.PrivateMemorySize64;
+
+                    double mbytesUsed = bytesUsed / (1024.0 * 1024.0);
+
+                    status.Text = "CPU 使用量: " + Math.Round(cpuUsagePercent, 2) + "% | 記憶體使用量: " + mbytesUsed.ToString("F2") + "MB";
+                }
             }
         }
 
@@ -601,16 +608,25 @@ namespace ai
             setting_page.Focus();
         }
 
-        private ChatSession CreateNewSession(LLamaWeights weights)
+        private ChatSession CreateNewSession(LLamaWeights weights, string lang = "使用者提問的語言", string sysPrompt = null)
         {
             var context = weights.CreateContext(_parameters);
             var executor = new InteractiveExecutor(context);
             var session = new ChatSession(executor);
-            session.History.AddMessage(AuthorRole.System,
-                "你是 GSmart - 一個萬能的 AI 助手。請依據使用者提問的語言決定回答語言 (若是中文請使用繁體中文)。" +
-                "【重要限制】回答絕對不能敷衍，每一題的回答都必須要有條理，" +
-                "字數至少要兩句以上，像個熱情的聊天夥伴。絕對不要只回答『是的』或『對』這種簡短詞彙。但是對於『你是誰』這種問題，你可以不必回答你會甚麼，只需要回答問題本身就好。切勿在回答前面加上『Assistant:』，也絕對不要重複使用者的問題" +
-                "請勿只輸出空白或是換行，沒有答案時請輸出『我不知道答案。』");
+
+            if (sysPrompt == null)
+            {
+                session.History.AddMessage(AuthorRole.System,
+                    "你是 GSmart - 一個萬能的 AI 助手。請預設使用" + lang + "回答" +
+                    "【重要限制】回答絕對不能敷衍，每一題的回答都必須要有條理，" +
+                    "字數至少要兩句以上，像個熱情的聊天夥伴。絕對不要只回答『是的』或『對』這種簡短詞彙。但是對於『你是誰』這種問題，你可以不必回答你會甚麼，只需要回答問題本身就好。切勿在回答前面加上『Assistant:』，也絕對不要重複使用者的問題" +
+                    "請勿只輸出空白或是換行，沒有答案時請輸出『我不知道答案。』");
+            }
+            else
+            {
+                session.History.AddMessage(AuthorRole.System, sysPrompt);
+            }
+
             return session;
         }
 
@@ -689,6 +705,28 @@ namespace ai
                                     await output.WriteAsync(tokenChunk, 0, tokenChunk.Length);
                                     await output.FlushAsync();
                                 }
+                            }
+                            else if (path == "/api/chat/create")
+                            {
+                                string responseString = "<html><body>Create failed</body></html>";
+
+                                if (!_apiSessions.ContainsKey(userKey))
+                                {
+                                    string lang = request.QueryString["lang"] ?? null;
+                                    string sysPrompt = request.QueryString["sysPrompt"] ?? null;
+
+                                    _apiSessions.TryAdd(userKey, CreateNewSession(_weights, lang, sysPrompt));
+
+                                    responseString = "<html><body>Create success</body></html>";
+                                }
+
+                                loadChats();
+
+                                byte[] buffer = Encoding.UTF8.GetBytes(responseString);
+                                response.ContentLength64 = buffer.Length;
+                                response.ContentType = "text/html; charset=utf-8";
+                                using var output = response.OutputStream;
+                                await output.WriteAsync(buffer, 0, buffer.Length);
                             }
                             else if (path == "/api/chat/history")
                             {
